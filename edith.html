@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>EDITH</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#070d0a;
+    --bg2:#0c1712;
+    --glass:rgba(20,42,32,0.38);
+    --glass-border:rgba(120,200,170,0.18);
+    --accent:#29E1B4;
+    --accent-dim:#1b9d7d;
+    --ember:#FF6B4A;
+    --text:#EAF6EE;
+    --text-dim:#82a493;
+    --danger:#ff5a5a;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent;}
+  html,body{
+    margin:0; padding:0; height:100%; width:100%;
+    background:
+      radial-gradient(ellipse at 20% -10%, rgba(41,225,180,0.10), transparent 45%),
+      radial-gradient(ellipse at 90% 10%, rgba(41,225,180,0.06), transparent 40%),
+      linear-gradient(180deg, var(--bg) 0%, var(--bg2) 100%);
+    color:var(--text);
+    font-family:'Inter',sans-serif;
+    overflow:hidden;
+    -webkit-user-select:none; user-select:none;
+  }
+  #app{ height:100vh; height:100dvh; width:100%; display:flex; flex-direction:column; position:relative; }
+
+  /* ---------- Top status bar ---------- */
+  #topbar{
+    display:flex; align-items:center; justify-content:space-between;
+    padding: max(10px, env(safe-area-inset-top)) 16px 8px 16px;
+    font-family:'IBM Plex Mono',monospace; font-size:12px; color:var(--text-dim);
+    letter-spacing:0.04em; z-index:20; position:relative;
+  }
+  #topbar .cluster{ display:flex; align-items:center; gap:10px; }
+  #clock{ color:var(--text); font-size:13px; }
+  .privacy-dot{
+    width:7px; height:7px; border-radius:50%;
+    background:#33403a; box-shadow:none; transition:all .25s ease;
+  }
+  .privacy-dot.on.mic{ background:var(--ember); box-shadow:0 0 8px var(--ember); }
+  .privacy-dot.on.cam{ background:var(--accent); box-shadow:0 0 8px var(--accent); }
+  #battery{ display:flex; align-items:center; gap:5px; }
+  #battery .cell{
+    width:22px; height:11px; border:1px solid var(--text-dim); border-radius:2px;
+    position:relative; padding:1px;
+  }
+  #battery .cell::after{
+    content:''; position:absolute; right:-3px; top:3px; width:2px; height:5px; background:var(--text-dim);
+  }
+  #battery .fill{ height:100%; background:var(--accent); border-radius:1px; width:70%; }
+
+  /* ---------- Viewfinder ---------- */
+  #viewfinder{
+    position:relative; flex:1; margin:4px 14px; border-radius:22px; overflow:hidden;
+    background:#050907; min-height:0;
+  }
+  #camVideo{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; opacity:0.92; }
+  #camFallback{
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    gap:10px; color:var(--text-dim); font-size:13px; text-align:center; padding:24px;
+  }
+  #camFallback button{
+    margin-top:6px; background:var(--glass); border:1px solid var(--glass-border); color:var(--accent);
+    padding:9px 18px; border-radius:100px; font-family:'IBM Plex Mono',monospace; font-size:12px;
+  }
+  .hud-frame{ position:absolute; inset:0; pointer-events:none; }
+  .bracket{ position:absolute; width:26px; height:26px; border-color:var(--accent); opacity:0.85; }
+  .bracket.tl{ top:14px; left:14px; border-top:2px solid; border-left:2px solid; border-radius:6px 0 0 0; }
+  .bracket.tr{ top:14px; right:14px; border-top:2px solid; border-right:2px solid; border-radius:0 6px 0 0; }
+  .bracket.bl{ bottom:14px; left:14px; border-bottom:2px solid; border-left:2px solid; border-radius:0 0 0 6px; }
+  .bracket.br{ bottom:14px; right:14px; border-bottom:2px solid; border-right:2px solid; border-radius:0 0 6px 0; }
+
+  #reticle{
+    position:absolute; top:50%; left:50%; transform:translate(-50%,-50%);
+    width:120px; height:120px; pointer-events:none; opacity:0; transition:opacity .3s ease;
+  }
+  #reticle.active{ opacity:1; }
+  #reticle svg{ width:100%; height:100%; animation:spin 3.2s linear infinite; }
+  @keyframes spin{ to{ transform:rotate(360deg); } }
+  #scanline{
+    position:absolute; left:0; right:0; height:2px; background:linear-gradient(90deg, transparent, var(--accent), transparent);
+    top:0; opacity:0; box-shadow:0 0 12px var(--accent);
+  }
+  #scanline.active{ animation:sweep 1.6s ease-in-out infinite; opacity:1; }
+  @keyframes sweep{ 0%{ top:8%; opacity:0;} 15%{opacity:1;} 85%{opacity:1;} 100%{ top:92%; opacity:0;} }
+
+  #hudTag{
+    position:absolute; bottom:14px; left:50%; transform:translateX(-50%);
+    font-family:'IBM Plex Mono',monospace; font-size:11px; color:var(--accent);
+    background:rgba(5,15,10,0.55); padding:4px 12px; border-radius:100px; border:1px solid var(--glass-border);
+    letter-spacing:0.08em; opacity:0; transition:opacity .25s ease;
+  }
+  #hudTag.show{ opacity:1; }
+
+  /* ---------- Response / chat panel ---------- */
+  #panel{
+    margin:10px 14px 0 14px; background:var(--glass); backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+    border:1px solid var(--glass-border); border-radius:20px; max-height:34vh; min-height:56px;
+    display:flex; flex-direction:column; transition:max-height .25s ease;
+  }
+  #panelHead{
+    display:flex; align-items:center; justify-content:space-between; padding:10px 14px 6px 14px;
+    font-family:'Space Grotesk',sans-serif; font-weight:600; font-size:13px; color:var(--accent);
+    letter-spacing:0.03em;
+  }
+  #panelHead span.sub{ font-family:'IBM Plex Mono',monospace; font-weight:400; font-size:10px; color:var(--text-dim); }
+  #messages{ overflow-y:auto; padding:0 14px 12px 14px; display:flex; flex-direction:column; gap:8px; }
+  .bubble{ font-size:13.5px; line-height:1.45; padding:9px 12px; border-radius:14px; max-width:88%; }
+  .bubble.user{ align-self:flex-end; background:rgba(41,225,180,0.14); color:var(--text); border:1px solid rgba(41,225,180,0.22); }
+  .bubble.ai{ align-self:flex-start; background:rgba(255,255,255,0.04); color:var(--text); border:1px solid var(--glass-border); }
+  .bubble.error{ align-self:center; background:rgba(255,90,90,0.1); color:#ffb0b0; border:1px solid rgba(255,90,90,0.25); font-size:12px; }
+
+  /* ---------- Input dock ---------- */
+  #dock{
+    display:flex; align-items:center; gap:8px; padding:10px 14px max(12px, env(safe-area-inset-bottom)) 14px;
+  }
+  #micBtn{
+    width:52px; height:52px; border-radius:50%; flex-shrink:0; border:1px solid var(--glass-border);
+    background:var(--glass); backdrop-filter:blur(10px); color:var(--accent); font-size:20px;
+    display:flex; align-items:center; justify-content:center; transition:all .2s ease; position:relative;
+  }
+  #micBtn.listening{ background:rgba(41,225,180,0.18); box-shadow:0 0 0 6px rgba(41,225,180,0.08); }
+  #micBtn.listening::after{
+    content:''; position:absolute; inset:-8px; border-radius:50%; border:2px solid var(--accent); opacity:0.5;
+    animation:pulse 1.4s ease-out infinite;
+  }
+  @keyframes pulse{ 0%{ transform:scale(0.9); opacity:0.6;} 100%{ transform:scale(1.35); opacity:0;} }
+  #textInput{
+    flex:1; background:var(--glass); border:1px solid var(--glass-border); border-radius:100px;
+    padding:13px 16px; color:var(--text); font-size:14px; font-family:'Inter',sans-serif; min-width:0;
+  }
+  #textInput::placeholder{ color:var(--text-dim); }
+  #sendBtn, #scanBtn, #gridBtn{
+    width:44px; height:44px; border-radius:50%; border:1px solid var(--glass-border);
+    background:var(--glass); color:var(--accent); font-size:17px; flex-shrink:0;
+    display:flex; align-items:center; justify-content:center;
+  }
+
+  /* ---------- Utility drawer ---------- */
+  #drawerBackdrop{
+    position:fixed; inset:0; background:rgba(0,0,0,0.5); opacity:0; pointer-events:none; transition:opacity .2s ease; z-index:30;
+  }
+  #drawerBackdrop.show{ opacity:1; pointer-events:auto; }
+  #drawer{
+    position:fixed; left:0; right:0; bottom:0; background:var(--bg2); border-top:1px solid var(--glass-border);
+    border-radius:24px 24px 0 0; padding:18px 16px max(18px, env(safe-area-inset-bottom)) 16px;
+    transform:translateY(100%); transition:transform .28s cubic-bezier(.2,.8,.2,1); z-index:31;
+    max-height:70vh; overflow-y:auto;
+  }
+  #drawer.show{ transform:translateY(0); }
+  #drawer h3{ font-family:'Space Grotesk',sans-serif; font-size:15px; margin:0 0 14px 0; color:var(--text); }
+  .util-grid{ display:grid; grid-template-columns:repeat(4,1fr); gap:12px; }
+  .util-btn{
+    display:flex; flex-direction:column; align-items:center; gap:6px; background:var(--glass);
+    border:1px solid var(--glass-border); border-radius:16px; padding:14px 4px; color:var(--text-dim);
+    font-family:'IBM Plex Mono',monospace; font-size:10px; text-align:center;
+  }
+  .util-btn.active{ color:var(--accent); border-color:rgba(41,225,180,0.4); background:rgba(41,225,180,0.08); }
+  .util-btn .ic{ font-size:19px; }
+
+  /* ---------- Settings modal ---------- */
+  #settingsModal{
+    position:fixed; inset:0; background:rgba(2,6,4,0.72); display:none; align-items:flex-end; z-index:40;
+    backdrop-filter:blur(4px);
+  }
+  #settingsModal.show{ display:flex; }
+  #settingsCard{
+    background:var(--bg2); border-radius:22px 22px 0 0; padding:20px 18px max(20px, env(safe-area-inset-bottom)) 18px;
+    width:100%; border-top:1px solid var(--glass-border); max-height:80vh; overflow-y:auto;
+  }
+  #settingsCard h3{ font-family:'Space Grotesk',sans-serif; margin:0 0 4px 0; }
+  #settingsCard p.hint{ color:var(--text-dim); font-size:12px; margin:0 0 16px 0; line-height:1.5; }
+  #settingsCard label{ font-size:12px; color:var(--text-dim); display:block; margin:12px 0 6px 0; }
+  #settingsCard input, #settingsCard select{
+    width:100%; background:rgba(255,255,255,0.05); border:1px solid var(--glass-border); border-radius:10px;
+    padding:11px 12px; color:var(--text); font-size:13px; font-family:'IBM Plex Mono',monospace;
+  }
+  #settingsCard .row{ display:flex; gap:10px; margin-top:18px; }
+  #settingsCard button{
+    flex:1; padding:12px; border-radius:100px; border:1px solid var(--glass-border); font-size:13px;
+    font-family:'Space Grotesk',sans-serif; font-weight:600;
+  }
+  #saveSettings{ background:var(--accent); color:#04150f; border:none; }
+  #closeSettings{ background:transparent; color:var(--text-dim); }
+
+  #app.focus-mode #panel{ opacity:0.3; pointer-events:none; }
+  #app.focus-mode #topbar .cluster:first-child{ opacity:0.5; }
+
+  ::-webkit-scrollbar{ width:0; height:0; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <div id="topbar">
+    <div class="cluster">
+      <span id="clock">--:--</span>
+      <span id="dateStr">-- --- ----</span>
+    </div>
+    <div class="cluster">
+      <span class="privacy-dot mic" id="dotMic"></span>
+      <span class="privacy-dot cam" id="dotCam"></span>
+      <div id="battery"><div class="cell"><div class="fill" id="battFill"></div></div><span id="battPct">--%</span></div>
+      <button id="gridBtn" onclick="toggleDrawer(true)" aria-label="Menu">▦</button>
+    </div>
+  </div>
+
+  <div id="viewfinder">
+    <video id="camVideo" autoplay playsinline muted></video>
+    <div id="camFallback">
+      <span>Camera access needed for the vision HUD</span>
+      <button onclick="initCamera()">Enable camera</button>
+    </div>
+    <div class="hud-frame">
+      <div class="bracket tl"></div><div class="bracket tr"></div>
+      <div class="bracket bl"></div><div class="bracket br"></div>
+    </div>
+    <div id="scanline"></div>
+    <div id="reticle">
+      <svg viewBox="0 0 120 120">
+        <circle cx="60" cy="60" r="52" fill="none" stroke="#29E1B4" stroke-width="1.4" stroke-dasharray="6 10" opacity="0.8"/>
+        <circle cx="60" cy="60" r="38" fill="none" stroke="#29E1B4" stroke-width="1" opacity="0.5"/>
+      </svg>
+    </div>
+    <div id="hudTag">SCANNING</div>
+  </div>
+
+  <div id="panel">
+    <div id="panelHead">
+      <span>EDITH</span>
+      <span class="sub" id="panelStatus">standing by</span>
+    </div>
+    <div id="messages"></div>
+  </div>
+
+  <div id="dock">
+    <button id="micBtn" onclick="toggleMic()" aria-label="Voice input">●</button>
+    <input id="textInput" type="text" placeholder="Ask Edith anything…" onkeydown="if(event.key==='Enter')sendTyped()">
+    <button id="scanBtn" onclick="runScan()" aria-label="Scan">◎</button>
+    <button id="sendBtn" onclick="sendTyped()" aria-label="Send">➤</button>
+  </div>
+
+</div>
+
+<div id="drawerBackdrop" onclick="toggleDrawer(false)"></div>
+<div id="drawer">
+  <h3>Assistant tools</h3>
+  <div class="util-grid" id="utilGrid"></div>
+</div>
+
+<div id="settingsModal">
+  <div id="settingsCard">
+    <h3>Settings</h3>
+    <p class="hint">Your Groq API key stays on this device only — it's used directly from your browser to call Groq and is never written into this app's code. Get a free key at console.groq.com/keys.</p>
+    <label>Groq API key</label>
+    <input id="apiKeyInput" type="password" placeholder="gsk_...">
+    <label>Assistant voice</label>
+    <select id="voiceSelect"></select>
+    <div class="row">
+      <button id="closeSettings" onclick="toggleSettings(false)">Close</button>
+      <button id="saveSettings" onclick="saveSettings()">Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const state = {
+    apiKey:'', voiceURI:null, mode:'normal', quiet:false, focus:false, autoDetect:false,
+    notes:[], history:[], translateLang:'Hindi', listening:false, speaking:false,
+    scanning:false, autoTimer:null, camStream:null
+  };
+
+  function pad(n){ return n<10 ? '0'+n : ''+n; }
+  function updateClock(){
+    const d=new Date();
+    document.getElementById('clock').textContent = pad(d.getHours())+':'+pad(d.getMinutes());
+    document.getElementById('dateStr').textContent = d.toLocaleDateString(undefined,{day:'numeric',month:'short'});
+  }
+  setInterval(updateClock,1000); updateClock();
+
+  if(navigator.getBattery){
+    navigator.getBattery().then(function(batt){
+      function upd(){
+        const pct=Math.round(batt.level*100);
+        document.getElementById('battFill').style.width=pct+'%';
+        document.getElementById('battPct').textContent=pct+'%';
+      }
+      upd();
+      batt.addEventListener('levelchange',upd);
+    });
+  } else {
+    document.getElementById('battPct').textContent='';
+  }
+
+  async function initCamera(){
+    try{
+      const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}, audio:false});
+      state.camStream = stream;
+      const v = document.getElementById('camVideo');
+      v.srcObject = stream;
+      document.getElementById('camFallback').style.display='none';
+      document.getElementById('dotCam').classList.add('on');
+    }catch(e){
+      document.getElementById('camFallback').style.display='flex';
+      document.getElementById('dotCam').classList.remove('on');
+    }
+  }
+  initCamera();
+
+  function addMessage(role,text){
+    const wrap=document.getElementById('messages');
+    const b=document.createElement('div');
+    b.className='bubble '+role;
+    b.textContent=text;
+    wrap.appendChild(b);
+    wrap.scrollTop=wrap.scrollHeight;
+    return b;
+  }
+  function setStatus(t){ document.getElementById('panelStatus').textContent=t; }
+
+  let recognition=null;
+  function setupRecognition(){
+    const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if(!SR) return null;
+    const r = new SR();
+    r.continuous=false;
+    r.interimResults=false;
+    r.lang='en-IN';
+    r.onresult=function(e){ handleUserInput(e.results[0][0].transcript); };
+    r.onerror=function(){ state.listening=false; updateMicUI(); };
+    r.onend=function(){ state.listening=false; updateMicUI(); };
+    return r;
+  }
+  recognition = setupRecognition();
+
+  function updateMicUI(){
+    document.getElementById('micBtn').classList.toggle('listening', state.listening);
+    document.getElementById('dotMic').classList.toggle('on', state.listening);
+  }
+
+  function toggleMic(){
+    if(!recognition){ addMessage('error','Voice input needs Chrome on Android.'); return; }
+    if(state.speaking){ window.speechSynthesis.cancel(); state.speaking=false; }
+    if(state.listening){ recognition.stop(); state.listening=false; }
+    else{ try{ recognition.start(); state.listening=true; }catch(e){} }
+    updateMicUI();
+  }
+
+  function sendTyped(){
+    const inp=document.getElementById('textInput');
+    const text=inp.value.trim();
+    if(!text) return;
+    inp.value='';
+    handleUserInput(text);
+  }
+
+  function handleUserInput(text){
+    addMessage('user',text);
+    const lower=text.toLowerCase();
+
+    if(lower.includes('open whatsapp')||lower.includes('whatsapp kholo')){ window.open('https://wa.me/','_blank'); reply('Opening WhatsApp.'); return; }
+    if(lower.includes('open youtube')||lower.includes('youtube kholo')){ window.open('https://www.youtube.com','_blank'); reply('Opening YouTube.'); return; }
+    if(lower.includes('open instagram')||lower.includes('instagram kholo')){ window.open('https://www.instagram.com','_blank'); reply('Opening Instagram.'); return; }
+    if(lower.includes('open facebook')||lower.includes('facebook kholo')){ window.open('https://www.facebook.com','_blank'); reply('Opening Facebook.'); return; }
+
+    if(lower.includes('show notes')||lower.includes('mere notes')){
+      const t = state.notes.length ? state.notes.join(' • ') : "You don't have any notes yet.";
+      reply(t); return;
+    }
+    if(lower.includes('show memory')||lower.includes('yaad kya hai')){
+      const t = state.history.length ? state.history.filter(function(h){return h.role==='user';}).map(function(h){return h.content;}).join(' • ') : "I don't have anything remembered yet.";
+      reply(t); return;
+    }
+    if(lower.includes('forget memory')||lower.includes('sab bhool jao')){
+      state.history=[]; reply("Okay, I've cleared everything I remembered."); return;
+    }
+    if(state.mode==='notes'){ state.notes.push(text); reply('Noted: "'+text+'"'); return; }
+    if(state.mode==='calc'){
+      const clean=text.replace(/[^0-9+\-*/.() ]/g,'');
+      if(!clean.trim()){ reply('Please give me a plain math expression, like 12 * (4+5).'); return; }
+      try{ const result=Function('"use strict";return ('+clean+')')(); reply(clean+' = '+result); }
+      catch(e){ reply("I couldn't calculate that. Try something like 12 * (4+5)."); }
+      return;
+    }
+
+    askGroq(text);
+  }
+
+  function reply(text){
+    addMessage('ai',text);
+    if(!state.quiet) speak(text);
+  }
+
+  function pickVoice(){
+    const voices=window.speechSynthesis.getVoices();
+    if(state.voiceURI){ const v=voices.find(function(v){return v.voiceURI===state.voiceURI;}); if(v) return v; }
+    return voices.find(function(v){return /female/i.test(v.name);}) || voices.find(function(v){return /en-/.test(v.lang);}) || voices[0];
+  }
+  function speak(text){
+    try{
+      window.speechSynthesis.cancel();
+      const u=new SpeechSynthesisUtterance(text);
+      const v=pickVoice(); if(v) u.voice=v;
+      u.rate=0.98; u.pitch=1.05;
+      u.onstart=function(){ state.speaking=true; };
+      u.onend=function(){ state.speaking=false; };
+      window.speechSynthesis.speak(u);
+    }catch(e){}
+  }
+  if(window.speechSynthesis){ window.speechSynthesis.getVoices(); window.speechSynthesis.onvoiceschanged=function(){}; }
+
+  function buildSystemPrompt(){
+    let p = "You are EDITH, a concise, warm smart-glasses AI assistant. Reply in the same language style the user used (English, Hindi, or Hinglish). Keep answers short and spoken-friendly unless asked for detail.";
+    if(state.mode==='study') p += " The user is in study mode: explain concepts step by step, clearly, like a patient tutor.";
+    if(state.mode==='translate') p += " Translate whatever the user says into " + state.translateLang + ", and reply with only the translation.";
+    return p;
+  }
+
+  async function askGroq(text){
+    if(!state.apiKey){ addMessage('error','Add your Groq API key in Settings first (tap ▦ then Settings).'); return; }
+    setStatus('thinking…');
+    const bubble=addMessage('ai','');
+    let full='';
+    try{
+      const res=await fetch('https://api.groq.com/openai/v1/chat/completions',{
+        method:'POST',
+        headers:{'Content-Type':'application/json','Authorization':'Bearer '+state.apiKey},
+        body:JSON.stringify({
+          model:'llama-3.3-70b-versatile',
+          stream:true,
+          messages:[{role:'system',content:buildSystemPrompt()}].concat(state.history).concat([{role:'user',content:text}])
+        })
+      });
+      if(!res.ok || !res.body) throw new Error('bad_response');
+      const reader=res.body.getReader();
+      const decoder=new TextDecoder();
+      let buf='';
+      while(true){
+        const chunk = await reader.read();
+        if(chunk.done) break;
+        buf += decoder.decode(chunk.value,{stream:true});
+        const lines = buf.split('\n');
+        buf = lines.pop();
+        for(let i=0;i<lines.length;i++){
+          const t=lines[i].trim();
+          if(!t.startsWith('data:')) continue;
+          const payload=t.slice(5).trim();
+          if(payload==='[DONE]') continue;
+          try{
+            const json=JSON.parse(payload);
+            const delta = json.choices && json.choices[0] && json.choices[0].delta && json.choices[0].delta.content;
+            if(delta){ full+=delta; bubble.textContent=full; document.getElementById('messages').scrollTop=999999; }
+          }catch(e){}
+        }
+      }
+    }catch(e){
+      bubble.remove();
+      addMessage('error','Connection issue — check your API key or internet, then try again.');
+      setStatus('standing by');
+      return;
+    }
+    setStatus('standing by');
+    if(!full){ full="I didn't get a response — please try again."; bubble.textContent=full; }
+    state.history.push({role:'user',content:text});
+    state.history.push({role:'assistant',content:full});
+    if(state.history.length>16) state.history=state.history.slice(-16);
+    if(!state.quiet) speak(full);
+  }
+
+  async function runScan(){
+    if(!state.camStream){ addMessage('error','Turn on the camera first.'); return; }
+    if(!state.apiKey){ addMessage('error','Add your Groq API key in Settings first.'); return; }
+    if(state.scanning) return;
+    state.scanning=true;
+    document.getElementById('reticle').classList.add('active');
+    document.getElementById('scanline').classList.add('active');
+    const tag=document.getElementById('hudTag'); tag.classList.add('show'); tag.textContent='SCANNING';
+    try{
+      const video=document.getElementById('camVideo');
+      const canvas=document.createElement('canvas');
+      canvas.width=video.videoWidth||640; canvas.height=video.videoHeight||480;
+      canvas.getContext('2d').drawImage(video,0,0,canvas.width,canvas.height);
+      const dataUrl=canvas.toDataURL('image/jpeg',0.7);
+
+      const res=await fetch('https://api.groq.com/openai/v1/chat/completions',{
+        method:'POST',
+        headers:{'Content-Type':'application/json','Authorization':'Bearer '+state.apiKey},
+        body:JSON.stringify({
+          model:'llama-3.2-11b-vision-preview',
+          messages:[{
+            role:'user',
+            content:[
+              {type:'text', text:'Briefly describe what is in view. If there is visible text, read it out. If it looks like a question or diagram, explain it clearly and simply.'},
+              {type:'image_url', image_url:{url:dataUrl}}
+            ]
+          }]
+        })
+      });
+      const json=await res.json();
+      const text = json.choices && json.choices[0] && json.choices[0].message && json.choices[0].message.content;
+      tag.textContent='DONE';
+      setTimeout(function(){ tag.classList.remove('show'); },1200);
+      if(text){ addMessage('ai',text); if(!state.quiet) speak(text); }
+      else{ addMessage('error','Could not read the scan result — the vision model name may need updating in the code.'); }
+    }catch(e){
+      addMessage('error','Scan failed — check your API key, internet, or the vision model name.');
+      tag.classList.remove('show');
+    }finally{
+      state.scanning=false;
+      document.getElementById('reticle').classList.remove('active');
+      document.getElementById('scanline').classList.remove('active');
+    }
+  }
+
+  function toggleDrawer(show){
+    document.getElementById('drawer').classList.toggle('show',show);
+    document.getElementById('drawerBackdrop').classList.toggle('show',show);
+  }
+  function toggleSettings(show){
+    document.getElementById('settingsModal').classList.toggle('show',show);
+    if(show){
+      document.getElementById('apiKeyInput').value = state.apiKey || '';
+      const sel=document.getElementById('voiceSelect');
+      sel.innerHTML='';
+      const voices=window.speechSynthesis.getVoices();
+      voices.forEach(function(v){
+        const opt=document.createElement('option');
+        opt.value=v.voiceURI; opt.textContent=v.name+' ('+v.lang+')';
+        if(v.voiceURI===state.voiceURI) opt.selected=true;
+        sel.appendChild(opt);
+      });
+    }
+  }
+  function saveSettings(){
+    state.apiKey = document.getElementById('apiKeyInput').value.trim();
+    const sel=document.getElementById('voiceSelect');
+    state.voiceURI = sel.value || null;
+    toggleSettings(false);
+    addMessage('ai','Settings saved for this session.');
+  }
+
+  const UTILS=[
+    {icon:'📖',label:'Study',key:'study'},
+    {icon:'🧮',label:'Calculator',key:'calc'},
+    {icon:'🌐',label:'Translate',key:'translate'},
+    {icon:'📝',label:'Notes',key:'notes'},
+    {icon:'⏰',label:'Reminders',key:'reminder'},
+    {icon:'🧭',label:'Navigate',key:'navigate'},
+    {icon:'🔔',label:'Quiet mode',key:'quiet'},
+    {icon:'🎯',label:'Focus mode',key:'focus'},
+    {icon:'🧠',label:'Auto-detect',key:'auto'},
+    {icon:'⚙️',label:'Settings',key:'settings'}
+  ];
+  function isUtilActive(key){
+    if(key==='study') return state.mode==='study';
+    if(key==='calc') return state.mode==='calc';
+    if(key==='translate') return state.mode==='translate';
+    if(key==='notes') return state.mode==='notes';
+    if(key==='quiet') return state.quiet;
+    if(key==='focus') return state.focus;
+    if(key==='auto') return state.autoDetect;
+    return false;
+  }
+  function renderUtils(){
+    const grid=document.getElementById('utilGrid');
+    grid.innerHTML='';
+    UTILS.forEach(function(u){
+      const b=document.createElement('button');
+      b.className='util-btn'+(isUtilActive(u.key)?' active':'');
+      b.innerHTML='<span class="ic">'+u.icon+'</span><span>'+u.label+'</span>';
+      b.onclick=function(){ handleUtil(u.key); };
+      grid.appendChild(b);
+    });
+  }
+  function handleUtil(key){
+    if(key==='study'){ state.mode = state.mode==='study'?'normal':'study'; addMessage('ai', state.mode==='study'?'Study mode on — ask me anything to learn.':'Study mode off.'); }
+    else if(key==='calc'){ state.mode = state.mode==='calc'?'normal':'calc'; addMessage('ai', state.mode==='calc'?'Calculator mode on — type an expression like 12 * (4+5).':'Calculator mode off.'); }
+    else if(key==='translate'){
+      if(state.mode==='translate'){ state.mode='normal'; addMessage('ai','Translation mode off.'); }
+      else{
+        const lang=window.prompt('Translate into which language?','Hindi');
+        if(lang){ state.translateLang=lang; state.mode='translate'; addMessage('ai','Translation mode on — say or type anything, I\'ll translate it into '+lang+'.'); }
+      }
+    }
+    else if(key==='notes'){ state.mode = state.mode==='notes'?'normal':'notes'; addMessage('ai', state.mode==='notes'?'Notes mode on — say "show notes" anytime to hear them back.':'Notes mode off.'); }
+    else if(key==='reminder'){
+      const mins=window.prompt('Remind you in how many minutes?','5');
+      const what=window.prompt('Remind you about what?','');
+      const m=parseFloat(mins);
+      if(m>0 && what){
+        if('Notification' in window && Notification.permission!=='granted'){ Notification.requestPermission(); }
+        setTimeout(function(){
+          if('Notification' in window && Notification.permission==='granted'){ new Notification('EDITH reminder', {body:what}); }
+          speak('Reminder: '+what);
+          addMessage('ai','Reminder: '+what);
+        }, m*60000);
+        addMessage('ai','Okay, I will remind you about "'+what+'" in '+m+' minutes.');
+      }
+    }
+    else if(key==='navigate'){
+      const place=window.prompt('Navigate to where?','');
+      if(place){ window.open('https://www.google.com/maps/search/'+encodeURIComponent(place),'_blank'); }
+    }
+    else if(key==='quiet'){ state.quiet=!state.quiet; addMessage('ai', state.quiet?'Quiet mode on — I\'ll stay silent and just show text.':'Quiet mode off.'); }
+    else if(key==='focus'){ state.focus=!state.focus; document.getElementById('app').classList.toggle('focus-mode',state.focus); addMessage('ai', state.focus?'Focus mode on.':'Focus mode off.'); }
+    else if(key==='auto'){
+      state.autoDetect=!state.autoDetect;
+      if(state.autoDetect){ state.autoTimer=setInterval(function(){ if(!state.scanning) runScan(); },6000); addMessage('ai','Auto-detect on — I\'ll scan automatically every few seconds.'); }
+      else{ clearInterval(state.autoTimer); addMessage('ai','Auto-detect off.'); }
+    }
+    else if(key==='settings'){ toggleDrawer(false); toggleSettings(true); }
+    renderUtils();
+  }
+  renderUtils();
+
+  addMessage('ai','Hi, I\'m EDITH. Add your Groq API key in Settings (▦ → Settings) to get started.');
+</script>
+</body>
+</html>
